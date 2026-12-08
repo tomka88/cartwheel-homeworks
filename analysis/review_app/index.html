@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cartwheel conversation review</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #e3e2de;
+  /* One meaning per color: ink = structure, accent = links and SPEC IDs,
+     warn = warnings and highlights, fail/err/write = red, pass/ok = green.
+     Speaker roles get no color; labels and position tell them apart. */
+  --accent: #2a5bb8; --accent-bg: #eef2fb;
+  --warn: #8f5a00;
+  --well: #f4f4f1; --rule: #ecebe7; --strong-line: #cbc9c2;
+  --write: #b4361c; --err: #c0262d; --ok: #1f8a5b;
+  --hl: #ffe58a; --hl-hover: #ffc83d; --sugg: #7a4cc2; --sugg-bg: #f5f0fc;
+  --fail: #c0262d; --fail-bg: #fdecec; --pass: #1f8a5b; --pass-bg: #e9f6ef;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 3px 10px; }
+button:hover { border-color: #b9b8b3; }
+button.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+button.small { padding: 1px 7px; font-size: 12px; }
+button.on { background: var(--ink); color: #fff; }
+input, select, textarea { font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; background: #fff; }
+textarea { width: 100%; resize: vertical; }
+code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+pre { white-space: pre-wrap; word-break: break-word; margin: 0; }
+a { color: var(--accent); text-underline-offset: 2px; }
+::selection { background: #cfe0ff; }
+.muted { color: var(--muted); }
+.tiny { font-size: 12px; }
+.chip { display: inline-block; border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; font-size: 12px; margin: 1px 3px 1px 0; background: #fff; white-space: nowrap; }
+.chip.spec { border-color: #c3d1ee; background: var(--accent-bg); color: var(--accent); cursor: pointer; }
+.chip.gap { border-color: #e6cfa6; background: #fbf5ea; color: var(--warn); }
+.chip.unsure { border-color: #ccc; color: var(--muted); }
+.chip.pick { cursor: pointer; }
+.chip.pick.sel { background: var(--accent); color: #fff; border-color: var(--accent); }
+.badge { font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; }
+.badge.ok { color: var(--muted); font-weight: 500; }
+.badge.err { color: var(--err); background: var(--fail-bg); }
+.badge.write { color: var(--write); background: #fbecea; letter-spacing: .04em; }
+
+/* top bar */
+#top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 14px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+#top h1 { font-size: 15px; margin: 0; }
+#tabs button { border: none; border-radius: 6px; padding: 4px 12px; }
+#tabs button.active { background: var(--ink); color: #fff; }
+#srcinfo { margin-left: auto; font-size: 12px; }
+
+/* review layout */
+#review { display: grid; grid-template-columns: 310px 1fr; height: calc(100vh - 45px); }
+#sidebar { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+#filters { padding: 10px; display: grid; gap: 6px; border-bottom: 1px solid var(--line); }
+#filters .row { display: flex; gap: 6px; }
+#filters select, #filters input { width: 100%; }
+#convlist { overflow: auto; flex: 1; }
+.citem { padding: 7px 10px; border-bottom: 1px solid var(--rule); cursor: pointer; }
+.citem:hover { background: #fafaf8; }
+.citem.cur { background: #ecebe6; }
+.citem.cur .l1 { font-weight: 600; }
+.citem .l1 { display: flex; justify-content: space-between; gap: 6px; }
+.citem .l2 { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+.dot.none { background: #d8d7d2; } .dot.part { background: #f0b429; } .dot.done { background: var(--ok); }
+#main { overflow: auto; padding: 0 0 80px; }
+#convhead { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 12px 24px 8px; border-bottom: 1px solid var(--line); }
+#convhead h2 { margin: 0 0 2px; font-size: 17px; }
+#convhead .meta { color: var(--muted); font-size: 12.5px; }
+#convhead .rules { margin-top: 6px; }
+.toggles { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+.infobox { margin: 8px 24px 0; padding: 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.turnrow { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; padding: 0 24px; margin-top: 22px; max-width: 1120px; }
+@media (max-width: 1100px) { .turnrow { grid-template-columns: minmax(0, 1fr); gap: 8px; } .margin { padding: 8px 2px 0; } }
+@media (max-width: 860px) { #review { grid-template-columns: 230px 1fr; } .turnrow { padding: 0 10px; } #convhead { padding: 10px; } .grid2 { grid-template-columns: 1fr; } }
+.turn { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px 16px; }
+.turnhead { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--rule); }
+.turnhead b { color: var(--ink); font-weight: 600; }
+.turnhead a { color: var(--muted); }
+.turnhead a:hover { color: var(--accent); }
+/* Speaker blocks: no tints. Hierarchy = user (plain), interim (recedes), tools (neutral well), final reply (the anchor). */
+.msg { margin: 12px 0; }
+.msg .who { display: block; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+.msg .txt { max-width: 72ch; }
+.msg .txt p { margin: 0 0 6px; } .msg .txt p:last-child { margin: 0; }
+.msg .txt ul { margin: 2px 0 6px 18px; padding: 0; }
+.msg.interim { font-size: 13px; color: var(--muted); }
+.msg.interim .who { font-weight: 500; }
+.msg.interim .txt { font-style: italic; }
+.msg.agent { margin-top: 14px; padding: 10px 14px 12px; border: 1px solid var(--strong-line); border-radius: 8px; background: var(--panel); }
+.msg.agent .who { color: var(--ink); }
+.msg.agent .txt { font-size: 14.5px; line-height: 1.55; }
+.tool { border: 1px solid var(--rule); background: var(--well); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.tool.err { border-color: #e6bcbc; background: #fdf6f6; }
+.tool .th { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.tool .tname { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.tool .args { color: var(--muted); }
+.tool .status { font-size: 14px; font-weight: 600; margin: 4px 0; }
+.tool .status.write { color: var(--write); }
+.tool table { border-collapse: collapse; width: 100%; margin-top: 4px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.tool td, .tool th { border-top: 1px solid #e4e3de; padding: 2px 6px 2px 0; text-align: left; vertical-align: top; }
+.tool th { color: var(--muted); font-weight: 600; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 0 14px; font-size: 12.5px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.kv .k { color: var(--muted); }
+.tool details { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.tool details[open] { color: var(--ink); }
+.notool { display: flex; align-items: center; gap: 7px; margin: 10px 0; color: var(--warn); font-size: 12.5px; font-weight: 600; }
+.notool::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #d99a1e; flex: none; }
+.unexec { border: 1px solid #e6bcbc; background: #fdf6f6; color: var(--err); padding: 5px 10px; border-radius: 8px; margin: 8px 0; font-size: 12.5px; }
+mark.hl { background: var(--hl); border-radius: 2px; padding: 0; cursor: pointer; }
+mark.hl.hov, mark.hl:hover { background: var(--hl-hover); outline: 1px solid #c99400; }
+mark.hl.sugg { background: transparent; border-bottom: 2px dashed var(--sugg); }
+mark.pending { background: #cfe0ff; }
+
+/* margin */
+.margin { font-size: 13px; }
+.mstatus { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+.note { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; margin-bottom: 8px; }
+.note.hov { border-color: #d9a400; box-shadow: 0 0 0 1px #d9a400; }
+.note.nofail { border-color: #c4e0cf; background: var(--pass-bg); color: #17663f; }
+.note.flash { animation: flash 1.2s; }
+@keyframes flash { 0% { background: #fff3b0; } 100% { background: var(--panel); } }
+.note .q { color: var(--muted); font-size: 12px; border-left: 2px solid var(--line); padding-left: 6px; margin-bottom: 3px; max-height: 3.2em; overflow: hidden; }
+.note .acts { display: none; gap: 4px; margin-top: 4px; }
+.note:hover .acts { display: flex; }
+.sugg { border: 1px dashed var(--sugg); background: var(--sugg-bg); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
+.sugg .tag { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--sugg); }
+.sugg .acts { display: flex; gap: 4px; margin-top: 4px; }
+.lbls { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 6px; }
+.lblrow { display: flex; justify-content: space-between; align-items: center; gap: 4px; margin: 2px 0; font-size: 12px; }
+.lblrow .mname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pa button { padding: 0 6px; font-size: 11px; }
+.pa button.P.on { background: var(--fail); border-color: var(--fail); color: #fff; }
+.pa button.A.on { background: var(--pass); border-color: var(--pass); color: #fff; }
+
+/* popover */
+#pop { position: absolute; z-index: 50; width: 360px; background: var(--panel); border: 1px solid #c8c7c2; border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.16); padding: 10px; display: none; }
+#pop .q { font-size: 12px; color: var(--muted); max-height: 4.5em; overflow: auto; border-left: 2px solid var(--line); padding-left: 6px; margin-bottom: 6px; }
+#pop details { margin-top: 6px; font-size: 13px; }
+#pop .chips { max-height: 130px; overflow: auto; margin: 4px 0; }
+#pop .row { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }
+
+/* spec drawer */
+#spec { position: fixed; top: 45px; right: 0; bottom: 0; width: 440px; background: var(--panel); border-left: 1px solid var(--line); box-shadow: -6px 0 20px rgba(0,0,0,.06); z-index: 30; display: none; flex-direction: column; }
+#spec.open { display: flex; }
+#spec .hd { padding: 10px; border-bottom: 1px solid var(--line); display: flex; gap: 6px; }
+#spec .hd input { flex: 1; }
+#spec .bd { overflow: auto; padding: 10px; }
+.req { padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.req.flash { animation: flash 1.5s; }
+.req b { color: var(--accent); }
+
+/* generic pages */
+.page { padding: 18px 24px 80px; max-width: 1400px; }
+.page h2 { font-size: 17px; margin: 0 0 10px; }
+.page h3 { font-size: 14px; margin: 18px 0 6px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+.grid2 { display: grid; grid-template-columns: 1fr 420px; gap: 18px; align-items: start; }
+.field { margin-bottom: 8px; }
+.field label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
+.modeitem { padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; cursor: pointer; background: var(--panel); }
+.modeitem.cur { border-color: var(--ink); }
+.st { font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 0 5px; border-radius: 4px; }
+.st.final { background: var(--ink); color: #fff; } .st.candidate { background: #eee; } .st.rejected, .st.merged { background: #f3e2e2; color: #8a2a2a; }
+table.data { border-collapse: collapse; width: 100%; font-size: 13px; background: var(--panel); }
+table.data th, table.data td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+table.data th { background: #f2f1ed; font-weight: 600; position: sticky; top: 45px; }
+.cell { cursor: pointer; text-align: center !important; min-width: 70px; font-size: 12px; font-weight: 600; }
+.cell.P { background: var(--fail-bg); color: var(--fail); } .cell.A { background: var(--pass-bg); color: var(--pass); } .cell.U { color: #bbb; }
+.check { font-weight: 700; } .check.y { color: var(--ok); } .check.n { color: var(--err); }
+.bar { height: 8px; background: #e7e6e1; border-radius: 4px; overflow: hidden; }
+.bar > div { height: 100%; background: var(--ok); }
+.list { max-height: 420px; overflow: auto; }
+.lnote { padding: 5px 0; border-bottom: 1px solid var(--rule); font-size: 13px; }
+#toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 6px 14px; border-radius: 8px; font-size: 13px; display: none; z-index: 100; }
+.empty { padding: 40px; text-align: center; color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="top">
+  <h1>Cartwheel review</h1>
+  <div id="tabs">
+    <button data-view="review" class="active">Review</button>
+    <button data-view="taxonomy">Taxonomy</button>
+    <button data-view="label">Labeling</button>
+    <button data-view="progress">Progress</button>
+    <button data-view="suggest">Suggestions <span id="suggcount"></span></button>
+  </div>
+  <button id="spectoggle">SPEC.md</button>
+  <div id="srcinfo" class="muted"></div>
+</div>
+
+<div id="review">
+  <div id="sidebar">
+    <div id="filters">
+      <input id="f-q" placeholder="Search scenario, tool, intent…">
+      <div class="row">
+        <select id="f-role"><option value="">All roles</option><option>shopper</option><option>merchant</option><option>support</option></select>
+        <select id="f-status"><option value="">Any status</option><option value="none">Not reviewed</option><option value="part">Partly reviewed</option><option value="done">Reviewed</option></select>
+      </div>
+      <div class="row">
+        <select id="f-batch"><option value="">All conversations</option></select>
+        <select id="f-turns"><option value="">Any turns</option><option value="1">1 turn</option><option value="multi">Multi-turn</option></select>
+      </div>
+      <div class="tiny muted" id="f-count"></div>
+    </div>
+    <div id="convlist"></div>
+  </div>
+  <div id="main"><div class="empty">Select a conversation on the left.</div></div>
+</div>
+<div id="taxonomy" class="page" hidden></div>
+<div id="label" class="page" hidden></div>
+<div id="progress" class="page" hidden></div>
+<div id="suggest" class="page" hidden></div>
+
+<div id="spec"><div class="hd"><input id="spec-q" placeholder="Filter requirements…"><button id="spec-close">Close</button></div><div class="bd" id="spec-bd"></div></div>
+<div id="pop"></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- state
+let META = {}, CONVS = [], CUR = null, SPEC = { requirements: [], markdown: "" };
+let ANN = [], SUGG = [], PAT = { modes: [] }, MAN = { batches: [] }, LABELS = {};
+let VIEW = "review", CUR_MODE = null, SNAP = {}, SAVING = 0;
+const TRACE = {};          // trace_id -> {session_id, scenario_id, turn, role}
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const now = () => new Date().toISOString().slice(0, 19) + "Z";
+const uid = p => p + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const short = id => String(id || "").slice(0, 8);
+function toast(msg, ms = 2200) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", ms); }
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const r = await fetch(path, opt);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(data.error || ("HTTP " + r.status)); e.data = data; e.status = r.status; throw e; }
+  return data;
+}
+
+// ---------------------------------------------------------------- derived
+const live = a => !a.deleted;
+const annsFor = tid => ANN.filter(a => live(a) && a.trace_id === tid);
+const traceReviewed = tid => annsFor(tid).length > 0;
+const modes = (inclCand = false) => PAT.modes.filter(m => m.name && (m.status === "final" || (inclCand && m.status === "candidate")));
+function convStatus(c) {
+  const n = c.trace_ids.filter(traceReviewed).length;
+  return n === 0 ? "none" : n === c.trace_ids.length ? "done" : "part";
+}
+function batchItems() {   // session_id -> [batch ids]
+  const out = {};
+  for (const b of MAN.batches || []) for (const it of b.items || []) {
+    let sid = it.session_id;
+    if (!sid && it.trace_id && TRACE[it.trace_id]) sid = TRACE[it.trace_id].session_id;
+    if (!sid) continue;
+    (out[sid] = out[sid] || []).push(b.id);
+  }
+  return out;
+}
+function labelOf(mode, tid) { return (LABELS[mode] || {})[tid]; }
+function langfuseLink(tid) { return `${META.langfuse_ui}/project/${META.langfuse_project}/traces/${tid}`; }
+function specText(id) { const r = SPEC.requirements.find(r => r.id === id); return r ? r.text : "(not in SPEC.md)"; }
+
+// ---------------------------------------------------------------- persistence
+async function saveAnnotations() {
+  try { localStorage.setItem("cw_review_ann_backup", JSON.stringify(ANN)); } catch (e) {}
+  SAVING++;
+  try { await api("/api/annotations", { annotations: ANN }); SNAP.ann = JSON.stringify(ANN); }
+  catch (e) { toast("Save failed: " + e.message + " (kept in browser backup)", 5000); }
+  finally { SAVING--; }
+}
+async function saveSuggestions() {
+  SAVING++;
+  try { await api("/api/suggestions", SUGG); SNAP.sugg = JSON.stringify(SUGG); }
+  catch (e) { toast("Save failed: " + e.message, 5000); } finally { SAVING--; }
+}
+async function savePatterns() {
+  SAVING++;
+  try { const r = await api("/api/patterns", PAT); PAT = r.patterns; SNAP.pat = JSON.stringify(PAT); return true; }
+  catch (e) { toast("Save failed: " + e.message, 5000); return false; } finally { SAVING--; }
+}
+async function saveLabel(mode, tid, label, extra = {}) {
+  try {
+    const r = await api("/api/labels", { mode, trace_id: tid, label, ...extra });
+    (LABELS[mode] = LABELS[mode] || {})[tid] = r.record;
+  } catch (e) {
+    if (e.data && e.data.record) { (LABELS[mode] = LABELS[mode] || {})[tid] = e.data.record; toast("Saved locally; Langfuse write failed. Retry from Progress.", 5000); }
+    else { toast("Label not saved: " + e.message, 5000); return false; }
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------- loading
+async function loadAll() {
+  [META, CONVS, SPEC] = await Promise.all([api("/api/meta"), api("/api/conversations"), api("/api/spec")]);
+  for (const c of CONVS) c.trace_ids.forEach((t, i) => TRACE[t] = { session_id: c.session_id, scenario_id: c.scenario_id, turn: i + 1, role: c.role });
+  await refreshState(true);
+  const src = META.source === "langfuse" ? "Live Langfuse" : "Trace export";
+  $("#srcinfo").innerHTML = `${src} · ${META.conversation_count} conversations · ${META.trace_count} traces · scores: ${META.langfuse_writes ? "Langfuse + local" : "<b>local only</b>"}`
+    + (META.warnings.length ? ` · <span title="${esc(META.warnings.join("\n"))}">⚠ ${META.warnings.length}</span>` : "");
+  fillBatchFilter();
+  renderSpec();
+  const h = location.hash.slice(1);
+  if (h && CONVS.find(c => c.session_id === h)) openConv(h); else renderList();
+}
+async function refreshState(force = false) {
+  const [a, s, p, m, l] = await Promise.all([api("/api/annotations"), api("/api/suggestions"), api("/api/patterns"), api("/api/manifest"), api("/api/labels")]);
+  const snap = { ann: JSON.stringify(a.annotations), sugg: JSON.stringify(s), pat: JSON.stringify(p), man: JSON.stringify(m), lab: JSON.stringify(l) };
+  const changed = force || Object.keys(snap).some(k => snap[k] !== SNAP[k]);
+  if (!changed) return false;
+  SNAP = snap; ANN = a.annotations; SUGG = s; PAT = p; MAN = m; LABELS = l;
+  return true;
+}
+function busy() {
+  if (SAVING) return true;
+  if ($("#pop").style.display === "block") return true;
+  const f = document.activeElement;
+  return f && (f.tagName === "TEXTAREA" || (f.tagName === "INPUT" && f.type === "text") || f.tagName === "SELECT") && !f.closest("#filters") && !f.closest("#spec");
+}
+async function poll() {
+  try { if (!busy() && await refreshState()) { fillBatchFilter(); render(); } } catch (e) {}
+  setTimeout(poll, 4000);
+}
+
+// ---------------------------------------------------------------- view switching
+function render() {
+  updateSuggCount();
+  if (VIEW === "review") { renderList(); if (CUR) renderConv(); }
+  else if (VIEW === "taxonomy") renderTaxonomy();
+  else if (VIEW === "label") renderLabeling();
+  else if (VIEW === "progress") renderProgress();
+  else if (VIEW === "suggest") renderSuggestions();
+}
+function switchView(v) {
+  VIEW = v;
+  $$("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.view === v));
+  $("#review").hidden = v !== "review";
+  ["taxonomy", "label", "progress", "suggest"].forEach(id => $("#" + id).hidden = id !== v);
+  $("#review").style.display = v === "review" ? "grid" : "none";
+  render();
+}
+function updateSuggCount() { const n = SUGG.filter(s => s.status === "pending").length; $("#suggcount").textContent = n ? `(${n})` : ""; }
+
+// ---------------------------------------------------------------- conversation list
+function fillBatchFilter() {
+  const sel = $("#f-batch"), cur = sel.value;
+  sel.innerHTML = `<option value="">All conversations</option><option value="__none">Not in any batch</option>` +
+    (MAN.batches || []).map(b => `<option value="${esc(b.id)}">${esc(b.name || b.id)}</option>`).join("");
+  sel.value = cur;
+}
+function filteredConvs() {
+  const q = $("#f-q").value.toLowerCase(), role = $("#f-role").value, st = $("#f-status").value, b = $("#f-batch").value, tn = $("#f-turns").value;
+  const bi = batchItems();
+  return CONVS.filter(c => {
+    if (role && c.role !== role) return false;
+    if (st && convStatus(c) !== st) return false;
+    if (tn === "1" && c.turn_count !== 1) return false;
+    if (tn === "multi" && c.turn_count < 2) return false;
+    if (b === "__none" && bi[c.session_id]) return false;
+    if (b && b !== "__none" && !(bi[c.session_id] || []).includes(b)) return false;
+    if (q) {
+      const hay = [c.scenario_id, c.session_id, c.role, c.intent, c.user_style, c.difficulty, c.data_quality_case_id, ...c.tools, ...c.trace_ids].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+function renderList() {
+  const items = filteredConvs(), bi = batchItems();
+  $("#f-count").textContent = `${items.length} of ${CONVS.length} conversations`;
+  $("#convlist").innerHTML = items.map(c => {
+    const st = convStatus(c), nrev = c.trace_ids.filter(traceReviewed).length;
+    const batches = (bi[c.session_id] || []).map(id => { const b = MAN.batches.find(x => x.id === id); return b ? (b.short || b.name || id) : id; });
+    return `<div class="citem ${CUR && CUR.session_id === c.session_id ? "cur" : ""}" data-sid="${esc(c.session_id)}">
+      <div class="l1"><span><span class="dot ${st}"></span><b>${esc(c.scenario_id || short(c.session_id))}</b></span><span class="tiny muted">${esc(c.role || "")} · ${c.turn_count}t · ${nrev}/${c.turn_count}</span></div>
+      <div class="l2">${esc(c.intent || "")}${c.user_style ? " · " + esc(c.user_style) : ""}${c.data_quality_case_id ? " · dq" : ""}</div>
+      <div class="l2">${c.tools.length ? esc(c.tools.join(", ")) : "<i>no tools</i>"}${c.has_error ? " · ✗" : ""}${c.has_write ? " · write" : ""}${batches.length ? " · " + esc(batches.join(", ")) : ""}</div>
+    </div>`;
+  }).join("") || `<div class="empty">No conversations match.</div>`;
+}
+$("#convlist").addEventListener("click", e => { const it = e.target.closest(".citem"); if (it) openConv(it.dataset.sid); });
+["#f-q", "#f-role", "#f-status", "#f-batch", "#f-turns"].forEach(s => $(s).addEventListener("input", renderList));
+
+async function openConv(sid) {
+  if (VIEW !== "review") switchView("review");
+  CUR = await api("/api/conversation?id=" + encodeURIComponent(sid));
+  history.replaceState(null, "", "#" + sid);
+  CUR.showScenario = false; CUR.showExpected = false; CUR.showSystem = false;
+  renderList(); renderConv(); $("#main").scrollTop = 0;
+}
+function stepConv(delta) {
+  const items = filteredConvs(); if (!items.length) return;
+  const i = CUR ? items.findIndex(c => c.session_id === CUR.session_id) : -1;
+  const next = items[Math.min(items.length - 1, Math.max(0, i + delta))];
+  if (next) openConv(next.session_id);
+}
+
+// ---------------------------------------------------------------- conversation rendering
+function md(text) {
+  const lines = esc(text).split("\n"); let html = "", inList = false, para = [];
+  const flush = () => { if (para.length) { html += `<p>${para.join("<br>")}</p>`; para = []; } };
+  for (const raw of lines) {
+    const line = raw.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    const m = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);
+    if (m) { flush(); if (!inList) { html += "<ul>"; inList = true; } html += `<li>${m[1]}</li>`; continue; }
+    if (inList) { html += "</ul>"; inList = false; }
+    if (!line.trim()) flush(); else para.push(line);
+  }
+  flush(); if (inList) html += "</ul>";
+  return html;
+}
+const jsonInline = v => { try { return esc(JSON.stringify(v)); } catch (e) { return esc(String(v)); } };
+const fmt = v => v === null || v === undefined ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v);
+function kvTable(obj, keys) {
+  keys = keys || Object.keys(obj || {}).filter(k => typeof obj[k] !== "object" || obj[k] === null);
+  return `<div class="kv">${keys.map(k => `<span class="k">${esc(k)}</span><span>${esc(fmt(obj[k]))}</span>`).join("")}</div>`;
+}
+function rowsTable(rows, cols) {
+  if (!rows.length) return `<div class="tiny muted">(empty list)</div>`;
+  return `<table><tr>${cols.map(c => `<th>${esc(c)}</th>`).join("")}</tr>${rows.map(r => `<tr>${cols.map(c => {
+    let v = fmt(r[c]); if (c === "snippet" && v.length > 220) v = v.slice(0, 220) + "…"; return `<td>${esc(v)}</td>`; }).join("")}</tr>`).join("")}</table>`;
+}
+function toolSummary(s) {
+  const o = s.output;
+  if (!o || typeof o !== "object") return `<pre>${esc(fmt(o))}</pre>`;
+  if (o.ok === false) return `<div class="status" style="color:var(--err)">✗ ${esc(o.error || "error")}</div><div>${esc(o.reason || "")}</div>`;
+  let h = "";
+  if (s.write) h += `<div class="status write">status: ${esc(o.status || (o.ticket_id ? "ticket created" : "—"))}</div>`;
+  if (s.name === "search_help_center" && Array.isArray(o.results)) return h + rowsTable(o.results, ["policy_id", "title", "score", "snippet"]);
+  if (s.name === "search_products" && Array.isArray(o.products)) return h + rowsTable(o.products, Object.keys(o.products[0] || { product_id: 1 }));
+  if (Array.isArray(o.orders)) return h + rowsTable(o.orders, Object.keys(o.orders[0] || { order_id: 1 }));
+  if (s.name === "get_policy" && o.body) return h + kvTable(o, ["policy_id", "title", "audience"]) + `<details><summary>policy body</summary><pre>${esc(o.body)}</pre></details>`;
+  if (o.order && typeof o.order === "object") return h + kvTable(o.order);
+  const rest = Object.keys(o).filter(k => k !== "ok" && (typeof o[k] !== "object" || o[k] === null));
+  return h + kvTable(o, rest);
+}
+function renderStep(s, i) {
+  const a = `s${i}`;
+  if (s.kind === "interim") return `<div class="msg interim" data-anchor="${a}"><span class="who">Interim text · not the final reply</span><div class="txt">${md(s.text)}</div></div>`;
+  if (s.kind === "tool_request_unexecuted") return `<div class="unexec" data-anchor="${a}">Tool requested but no tool result recorded: <b>${esc(s.name)}</b> <span class="mono">${jsonInline(s.arguments)}</span></div>`;
+  if (s.kind !== "tool") return "";
+  const badge = s.ok === true ? `<span class="badge ok">✓ ok</span>` : s.ok === false ? `<span class="badge err">✗ ${esc(s.error || "error")}</span>` : `<span class="badge">?</span>`;
+  return `<div class="tool ${s.write ? "write" : ""} ${s.ok === false ? "err" : ""}" data-anchor="${a}">
+    <div class="th"><span class="tname">${esc(s.name)}</span>${s.write ? `<span class="badge write">WRITE</span>` : ""}${badge}<span class="args mono">${jsonInline(s.input)}</span></div>
+    ${toolSummary(s)}
+    <details><summary>full call and result (JSON)</summary><pre>input: ${esc(JSON.stringify(s.input, null, 2))}\n\noutput: ${esc(JSON.stringify(s.output, null, 2))}</pre></details>
+  </div>`;
+}
+function ruleSummary() {
+  const tids = CUR.turns.map(t => t.trace_id), parts = [];
+  for (const a of ANN.filter(a => live(a) && tids.includes(a.trace_id))) {
+    const turn = TRACE[a.trace_id] ? TRACE[a.trace_id].turn : "?";
+    for (const r of a.spec_refs || []) parts.push(`<span class="chip spec" data-jump="${esc(a.id)}" title="${esc(specText(r))}">${esc(r)} (turn ${turn})</span>`);
+    if (a.spec_gap !== null && a.spec_gap !== undefined) parts.push(`<span class="chip gap" data-jump="${esc(a.id)}">no rule covers this (turn ${turn})</span>`);
+  }
+  return parts.join("") || `<span class="tiny muted">No SPEC references yet.</span>`;
+}
+function renderConv() {
+  const c = CUR, sc = c.scenario || {}, tu = sc.tuple || {};
+  const bi = batchItems()[c.session_id] || [];
+  let h = `<div id="convhead">
+    <div style="display:flex;justify-content:space-between;gap:10px"><h2>${esc(c.scenario_id || "conversation")} <span class="muted" style="font-weight:400">· ${esc(c.role)} · ${c.turns.length} turn${c.turns.length > 1 ? "s" : ""}</span></h2>
+    <span><button class="small" id="prevc" title="previous (k)">←</button> <button class="small" id="nextc" title="next (j)">→</button></span></div>
+    <div class="meta">session ${esc(c.session_id)} · user ${esc(c.user_id || "?")} · prompt ${esc(c.prompt_version || "?")} · ${esc((c.started_at || "").slice(0, 16).replace("T", " "))}${bi.length ? " · batch: " + esc(bi.map(id => (MAN.batches.find(b => b.id === id) || {}).name || id).join(", ")) : ""}</div>
+    <div class="rules">${ruleSummary()}</div>
+    <div class="toggles">
+      <button class="small ${c.showScenario ? "on" : ""}" id="t-scen">Scenario details</button>
+      <button class="small ${c.showExpected ? "on" : ""}" id="t-exp" title="Open after your first read so it does not steer what you notice">Expected outcome</button>
+      <button class="small ${c.showSystem ? "on" : ""}" id="t-sys">System prompt</button>
+    </div></div>`;
+  if (c.showScenario) h += `<div class="infobox">${kvTable({ ...tu, scenario_group: sc.scenario_group, data_quality_case_id: sc.data_quality_case_id })}</div>`;
+  if (c.showExpected) h += `<div class="infobox"><b>Expected (from the scenario file):</b> ${esc((sc.expected || {}).outcome || "—")}<br><span class="muted">${esc((sc.expected || {}).reason || "")}</span></div>`;
+  if (c.showSystem) h += `<div class="infobox"><pre>${esc(c.turns[0].system_prompt || "(not recorded)")}</pre></div>`;
+  for (const t of c.turns) {
+    const steps = t.steps.map(renderStep).join("");
+    h += `<div class="turnrow" data-tid="${esc(t.trace_id)}">
+      <div class="turn">
+        <div class="turnhead"><span><b>Turn ${t.index}</b> · trace <span class="mono">${esc(short(t.trace_id))}</span> · <a href="${langfuseLink(t.trace_id)}" target="_blank">Langfuse ↗</a></span><span>${esc(t.model || "")} · ${esc((t.timestamp || "").slice(11, 19))}</span></div>
+        <div class="msg user" data-anchor="u"><span class="who">User</span><div class="txt">${md(t.user)}</div></div>
+        ${steps}
+        ${t.tool_count === 0 ? `<div class="notool">No tool calls this turn</div>` : ""}
+        <div class="msg agent" data-anchor="r"><span class="who">Final reply</span><div class="txt">${md(t.reply)}</div></div>
+      </div>
+      <div class="margin">${renderMargin(t)}</div>
+    </div>`;
+  }
+  $("#main").innerHTML = h;
+  for (const t of c.turns) applyHighlights(t.trace_id);
+  $("#prevc").onclick = () => stepConv(-1); $("#nextc").onclick = () => stepConv(1);
+  $("#t-scen").onclick = () => { c.showScenario = !c.showScenario; renderConv(); };
+  $("#t-exp").onclick = () => { c.showExpected = !c.showExpected; renderConv(); };
+  $("#t-sys").onclick = () => { c.showSystem = !c.showSystem; renderConv(); };
+}
+function noteCard(a) {
+  const chips = (a.spec_refs || []).map(r => `<span class="chip spec" data-spec="${esc(r)}" title="${esc(specText(r))}">${esc(r)}</span>`).join("")
+    + (a.spec_gap !== null && a.spec_gap !== undefined ? `<span class="chip gap" title="${esc(a.spec_gap)}">no rule covers this</span>` : "")
+    + (a.unsure ? `<span class="chip unsure">unsure</span>` : "");
+  const hist = (a.history || []).length ? `<details class="tiny"><summary>edited ${a.history.length}× (original kept)</summary>${a.history.map(h => `<div class="muted">${esc((h.at || "").slice(0, 16))}: ${esc(h.note)}</div>`).join("")}</details>` : "";
+  if (a.kind === "no_failure") return `<div class="note nofail" data-ann="${esc(a.id)}"><b>No failure observed</b>${a.note ? `<div>${esc(a.note)}</div>` : ""}<div class="acts"><button class="small" data-del="${esc(a.id)}">undo</button></div></div>`;
+  return `<div class="note" data-ann="${esc(a.id)}">
+    ${a.quote ? `<div class="q">“${esc(a.quote)}”</div>` : ""}
+    <div>${esc(a.note)}</div>
+    ${a.spec_gap ? `<div class="tiny" style="color:#8a5a00">Expected: ${esc(a.spec_gap)}</div>` : ""}
+    <div>${chips}</div>${hist}
+    <div class="acts"><button class="small" data-edit="${esc(a.id)}">edit</button><button class="small" data-del="${esc(a.id)}">delete</button></div>
+  </div>`;
+}
+function suggCard(s) {
+  return `<div class="sugg" data-sugg="${esc(s.id)}"><div class="tag">AGENT SUGGESTION · ${esc(s.kind)}${s.source ? " · " + esc(s.source) : ""}</div>
+    ${s.quote ? `<div class="q tiny muted">“${esc(s.quote)}”</div>` : ""}<div>${esc(s.note || s.mode || "")}</div>
+    ${(s.spec_refs || []).map(r => `<span class="chip spec" title="${esc(specText(r))}">${esc(r)}</span>`).join("")}
+    <div class="acts"><button class="small" data-acc="${esc(s.id)}">accept</button><button class="small" data-rev="${esc(s.id)}">revise</button><button class="small" data-rej="${esc(s.id)}">reject</button></div></div>`;
+}
+function renderMargin(t) {
+  const anns = annsFor(t.trace_id), nf = anns.find(a => a.kind === "no_failure");
+  const notes = anns.filter(a => a.kind !== "no_failure");
+  const sugg = SUGG.filter(s => s.status === "pending" && s.trace_id === t.trace_id);
+  let h = `<div class="mstatus"><span class="tiny ${anns.length ? "" : "muted"}"><span class="dot ${anns.length ? "done" : "none"}"></span>${anns.length ? "Reviewed" : "Not reviewed"}</span>
+    ${nf || notes.length ? "" : `<button class="small" data-nofail="${esc(t.trace_id)}">No failure observed</button>`}</div>`;
+  h += (nf ? noteCard(nf) : "") + notes.map(noteCard).join("") + sugg.map(suggCard).join("");
+  if (!notes.length && !nf) h += `<div class="tiny muted">Select text in this turn to write a note.</div>`;
+  const ms = modes();
+  if (ms.length) {
+    h += `<div class="lbls"><div class="tiny muted" style="font-weight:600">Final modes (present / absent)</div>` + ms.map(m => {
+      const l = labelOf(m.name, t.trace_id), v = l ? l.label : null;
+      return `<div class="lblrow"><span class="mname mono" title="${esc(m.definition || "")}">${esc(m.name)}</span><span class="pa">
+        <button class="P ${v === 1 ? "on" : ""}" data-lab="1" data-mode="${esc(m.name)}" data-tid="${esc(t.trace_id)}">P</button><button class="A ${v === 0 ? "on" : ""}" data-lab="0" data-mode="${esc(m.name)}" data-tid="${esc(t.trace_id)}">A</button></span></div>`;
+    }).join("") + `</div>`;
+  }
+  return h;
+}
+
+// ---------------------------------------------------------------- highlights
+function highlightText(el, quote, cls, id) {
+  if (!el || !quote) return null;
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const nodes = []; let full = "", n;
+  while ((n = walker.nextNode())) { nodes.push({ n, s: full.length }); full += n.nodeValue; }
+  let idx = full.indexOf(quote);
+  if (idx < 0) {   // tolerate whitespace differences between the selection and the DOM text
+    const re = new RegExp(quote.trim().split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"));
+    const m = re.exec(full); if (!m) return null;
+    idx = m.index; quote = m[0];
+  }
+  const end = idx + quote.length, marks = [];
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const { n, s } = nodes[i], e = s + n.nodeValue.length;
+    const a = Math.max(idx, s) - s, b = Math.min(end, e) - s;
+    if (a >= b) continue;
+    const r = document.createRange(); r.setStart(n, a); r.setEnd(n, b);
+    const m = document.createElement("mark"); m.className = cls; if (id) m.dataset.ann = id;
+    try { r.surroundContents(m); marks.push(m); } catch (err) {}
+  }
+  return marks;
+}
+function applyHighlights(tid) {
+  const row = $(`.turnrow[data-tid="${CSS.escape(tid)}"]`); if (!row) return;
+  for (const a of annsFor(tid)) if (a.quote && a.anchor) highlightText($(`[data-anchor="${CSS.escape(a.anchor)}"]`, row), a.quote, "hl", a.id);
+  for (const s of SUGG.filter(s => s.status === "pending" && s.trace_id === tid && s.quote && s.anchor))
+    highlightText($(`[data-anchor="${CSS.escape(s.anchor)}"]`, row), s.quote, "hl sugg", "s:" + s.id);
+}
+function clearPending() { $$("mark.pending").forEach(m => { const p = m.parentNode; while (m.firstChild) p.insertBefore(m.firstChild, m); p.removeChild(m); p.normalize(); }); }
+
+// ---------------------------------------------------------------- note popover
+let POP = null;
+function specPicker(selected) {
+  return SPEC.requirements.map(r => `<span class="chip pick ${selected.includes(r.id) ? "sel" : ""}" data-pick="${esc(r.id)}" title="${esc(r.text)}">${esc(r.id)}</span>`).join("");
+}
+function openPop(x, y, ctx) {
+  POP = ctx;
+  const sel = ctx.spec_refs || [], gap = ctx.spec_gap;
+  const hasLink = sel.length || (gap !== null && gap !== undefined) || ctx.unsure;
+  const p = $("#pop");
+  p.innerHTML = `${ctx.quote ? `<div class="q">“${esc(ctx.quote)}”</div>` : ""}
+    <textarea id="pop-note" rows="3" placeholder="Describe what happened, with the evidence. Enter saves, Shift+Enter for a new line.">${esc(ctx.note || "")}</textarea>
+    <details ${hasLink ? "open" : ""}><summary>Link to SPEC (optional)</summary>
+      <div class="chips">${specPicker(sel)}</div>
+      <label class="tiny"><input type="checkbox" id="pop-gap" ${gap !== null && gap !== undefined ? "checked" : ""}> No rule covers this</label>
+      <input id="pop-gaptext" placeholder="What should the agent have done?" style="width:100%;margin-top:3px;${gap !== null && gap !== undefined ? "" : "display:none"}" value="${esc(gap || "")}">
+      <div><label class="tiny"><input type="checkbox" id="pop-unsure" ${ctx.unsure ? "checked" : ""}> Unsure which rule applies</label></div>
+    </details>
+    <div class="row"><button id="pop-cancel">Cancel</button><button class="primary" id="pop-save">Save</button></div>`;
+  p.style.display = "block";
+  const w = 360, left = Math.min(x, window.innerWidth - w - 16);
+  p.style.left = Math.max(8, left) + "px"; p.style.top = (y + window.scrollY + 8) + "px";
+  const ta = $("#pop-note"); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  ta.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commitPop(); } if (e.key === "Escape") closePop(); });
+  $("#pop-gap").onchange = e => { $("#pop-gaptext").style.display = e.target.checked ? "" : "none"; };
+  $$(".chip.pick", p).forEach(ch => ch.onclick = () => ch.classList.toggle("sel"));
+  $("#pop-cancel").onclick = closePop; $("#pop-save").onclick = commitPop;
+}
+function closePop() { $("#pop").style.display = "none"; POP = null; clearPending(); }
+async function commitPop() {
+  if (!POP) return;
+  const note = $("#pop-note").value.trim();
+  if (!note) { toast("Write a note first."); return; }
+  const spec_refs = $$(".chip.pick.sel", $("#pop")).map(c => c.dataset.pick);
+  const spec_gap = $("#pop-gap").checked ? $("#pop-gaptext").value.trim() : null;
+  const unsure = $("#pop-unsure").checked;
+  if (POP.edit) {
+    const a = ANN.find(x => x.id === POP.edit);
+    a.history = a.history || [];
+    a.history.push({ at: a.updated_at || a.created_at, note: a.note, spec_refs: a.spec_refs || [], spec_gap: a.spec_gap ?? null, unsure: !!a.unsure });
+    Object.assign(a, { note, spec_refs, spec_gap, unsure, updated_at: now() });
+  } else {
+    const t = TRACE[POP.trace_id] || {};
+    const a = { id: uid("ann"), kind: "note", trace_id: POP.trace_id, session_id: t.session_id, scenario_id: t.scenario_id, turn: t.turn,
+      anchor: POP.anchor, quote: POP.quote, note, spec_refs, spec_gap, unsure, origin: POP.origin || "human",
+      suggestion_id: POP.suggestion_id || null, created_at: now(), updated_at: now(), deleted: false, history: [] };
+    ANN.push(a);
+    if (POP.suggestion_id) decideSuggestion(POP.suggestion_id, POP.revised ? "revised" : "accepted", POP.revised ? "revised before accepting" : "", false);
+  }
+  const fromSuggestion = !!POP.suggestion_id;
+  closePop(); await saveAnnotations(); if (fromSuggestion) await saveSuggestions();
+  renderConv(); renderList();
+}
+document.addEventListener("mouseup", e => {
+  if (VIEW !== "review" || e.target.closest("#pop") || e.target.closest(".margin") || e.target.closest("button")) return;
+  const sel = window.getSelection(); if (!sel || sel.isCollapsed) return;
+  const quote = sel.toString().trim(); if (quote.length < 2) return;
+  const a1 = sel.anchorNode && (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode).closest("[data-anchor]");
+  const a2 = sel.focusNode && (sel.focusNode.nodeType === 3 ? sel.focusNode.parentElement : sel.focusNode).closest("[data-anchor]");
+  if (!a1 || a1 !== a2) { toast("Select text within one message or tool block."); return; }
+  const row = a1.closest(".turnrow"); if (!row) return;
+  const rect = sel.getRangeAt(0).getBoundingClientRect();
+  sel.removeAllRanges();
+  highlightText(a1, quote, "pending");
+  openPop(rect.left, rect.bottom, { trace_id: row.dataset.tid, anchor: a1.dataset.anchor, quote });
+});
+document.addEventListener("mousedown", e => { if (POP && !e.target.closest("#pop")) closePop(); });
+
+// margin + header interactions
+$("#main").addEventListener("click", async e => {
+  const b = e.target;
+  if (b.dataset.nofail) {
+    const t = TRACE[b.dataset.nofail];
+    ANN.push({ id: uid("ann"), kind: "no_failure", trace_id: b.dataset.nofail, session_id: t.session_id, scenario_id: t.scenario_id, turn: t.turn, anchor: null, quote: "", note: "", spec_refs: [], spec_gap: null, unsure: false, origin: "human", created_at: now(), updated_at: now(), deleted: false, history: [] });
+    await saveAnnotations(); renderConv(); renderList(); return;
+  }
+  if (b.dataset.del) {
+    const a = ANN.find(x => x.id === b.dataset.del);
+    if (a.kind === "note" && !confirm("Delete this note? It stays in the saved file marked as deleted.")) return;
+    a.deleted = true; a.updated_at = now(); await saveAnnotations(); renderConv(); renderList(); return;
+  }
+  if (b.dataset.edit) {
+    const a = ANN.find(x => x.id === b.dataset.edit), r = b.getBoundingClientRect();
+    openPop(r.left - 300, r.bottom, { edit: a.id, quote: a.quote, note: a.note, spec_refs: a.spec_refs || [], spec_gap: a.spec_gap, unsure: a.unsure }); return;
+  }
+  if (b.dataset.acc || b.dataset.rev) { acceptSuggestion(b.dataset.acc || b.dataset.rev, !!b.dataset.rev, b); return; }
+  if (b.dataset.rej) { rejectSuggestion(b.dataset.rej); return; }
+  if (b.dataset.lab !== undefined) {
+    if (await saveLabel(b.dataset.mode, b.dataset.tid, Number(b.dataset.lab))) renderConv(); return;
+  }
+  if (b.dataset.jump) {
+    const card = $(`.note[data-ann="${CSS.escape(b.dataset.jump)}"]`);
+    if (card) { card.scrollIntoView({ behavior: "smooth", block: "center" }); card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash"); }
+    return;
+  }
+  if (b.dataset.spec) { openSpec(b.dataset.spec); return; }
+  const mk = b.closest("mark.hl");
+  if (mk && mk.dataset.ann && !mk.dataset.ann.startsWith("s:")) {
+    const card = $(`.note[data-ann="${CSS.escape(mk.dataset.ann)}"]`); if (card) { card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash"); }
+  }
+});
+$("#main").addEventListener("mouseover", e => {
+  const el = e.target.closest("[data-ann]"); $$(".hov").forEach(x => x.classList.remove("hov")); if (!el) return;
+  $$(`[data-ann="${CSS.escape(el.dataset.ann)}"]`).forEach(x => x.classList.add("hov"));
+});
+document.addEventListener("keydown", e => {
+  if (VIEW !== "review" || POP || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+  if (e.key === "j") stepConv(1); if (e.key === "k") stepConv(-1);
+});
+
+// ---------------------------------------------------------------- suggestions
+function decideSuggestion(id, status, reason, save = true) {
+  const s = SUGG.find(x => x.id === id); if (!s) return;
+  Object.assign(s, { status, decision_reason: reason || s.decision_reason || "", decided_at: now() });
+  if (save) saveSuggestions();
+}
+async function acceptSuggestion(id, revise, btn) {
+  const s = SUGG.find(x => x.id === id); if (!s) return;
+  if (s.kind === "annotation") {
+    const r = btn ? btn.getBoundingClientRect() : { left: 300, bottom: 200 };
+    if (revise || !s.note) { openPop(r.left - 300, r.bottom, { trace_id: s.trace_id, anchor: s.anchor, quote: s.quote, note: s.note, spec_refs: s.spec_refs || [], spec_gap: s.spec_gap ?? null, suggestion_id: s.id, origin: "accepted_suggestion", revised: true }); return; }
+    const t = TRACE[s.trace_id] || {};
+    ANN.push({ id: uid("ann"), kind: "note", trace_id: s.trace_id, session_id: t.session_id, scenario_id: t.scenario_id, turn: t.turn, anchor: s.anchor || null, quote: s.quote || "", note: s.note,
+      spec_refs: s.spec_refs || [], spec_gap: s.spec_gap ?? null, unsure: false, origin: "accepted_suggestion", suggestion_id: s.id, created_at: now(), updated_at: now(), deleted: false, history: [] });
+    decideSuggestion(id, "accepted", "", false); await saveAnnotations(); await saveSuggestions();
+  } else if (s.kind === "spec_ref") {
+    const a = ANN.find(x => x.id === s.annotation_id); if (!a) { toast("Target note not found."); return; }
+    a.history = a.history || []; a.history.push({ at: a.updated_at, note: a.note, spec_refs: a.spec_refs || [], spec_gap: a.spec_gap ?? null, unsure: !!a.unsure });
+    a.spec_refs = [...new Set([...(a.spec_refs || []), ...(s.spec_refs || [])])]; a.updated_at = now();
+    decideSuggestion(id, "accepted", "", false); await saveAnnotations(); await saveSuggestions();
+  } else if (s.kind === "mode_instance") {
+    const reason = revise ? prompt("Note for this judgment (evidence):", s.note || "") : (s.note || "");
+    if (reason === null) return;
+    if (!PAT.modes.find(m => m.name === s.mode)) { toast(`Mode ${s.mode} is not in the taxonomy.`); return; }
+    if (!(await saveLabel(s.mode, s.trace_id, 1, { note: reason, origin: "accepted_search_suggestion" }))) return;
+    decideSuggestion(id, revise ? "revised" : "accepted", reason, false); await saveSuggestions();
+  } else if (s.kind === "mode") {
+    PAT.modes.push({ id: uid("mode"), name: s.mode || "", status: "candidate", definition: s.definition || s.note || "", boundary: s.boundary || "", nearest_mode: "", evaluator: "undecided",
+      requirement_source: (s.spec_refs || [])[0] || "", requirement_note: "", annotation_ids: s.annotation_ids || [], discovered_in_batch: "", origin: "accepted_suggestion", suggestion_id: s.id });
+    if (!(await savePatterns())) return;
+    decideSuggestion(id, "accepted", "", false); await saveSuggestions();
+  } else { decideSuggestion(id, "accepted", ""); }
+  toast("Suggestion accepted."); render();
+}
+async function rejectSuggestion(id) {
+  const reason = prompt("Why reject this suggestion? (saved; the boundary that excludes it)");
+  if (reason === null) return;
+  decideSuggestion(id, "rejected", reason, false); await saveSuggestions(); toast("Suggestion rejected."); render();
+}
+function renderSuggestions() {
+  const order = { pending: 0, revised: 1, accepted: 2, rejected: 3 };
+  const items = [...SUGG].sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
+  const cnt = k => SUGG.filter(s => s.status === k).length;
+  $("#suggest").innerHTML = `<h2>AI suggestions</h2>
+    <p class="muted">Suggestions come from the coding agent, Raindrop Workshop, or similarity searches. They are hypotheses, not labels: inspect the trace before deciding. Rejections are kept with their reason.</p>
+    <div class="card">Pending ${cnt("pending")} · accepted ${cnt("accepted")} · revised ${cnt("revised")} · rejected ${cnt("rejected")}
+      <span style="float:right"><label class="tiny"><input type="checkbox" id="sg-all"> select all pending</label> <button class="small" id="sg-acc">Accept selected</button> <button class="small" id="sg-rej">Reject selected</button></span></div>
+    ${items.length ? `<table class="data"><tr><th></th><th>Status</th><th>Source / kind</th><th>Trace</th><th>Quote</th><th>Proposal</th><th>Decision</th><th></th></tr>
+    ${items.map(s => { const t = TRACE[s.trace_id] || {};
+      return `<tr><td>${s.status === "pending" ? `<input type="checkbox" class="sg" value="${esc(s.id)}">` : ""}</td><td>${esc(s.status)}</td><td class="tiny">${esc(s.source || "")}<br>${esc(s.kind)}</td>
+      <td class="tiny">${t.session_id ? `<a href="#" data-open="${esc(t.session_id)}">${esc(t.scenario_id)} t${t.turn}</a>` : esc(short(s.trace_id))}</td>
+      <td class="tiny">${esc(s.quote || "")}</td><td>${s.mode ? `<span class="mono">${esc(s.mode)}</span><br>` : ""}${esc(s.note || s.definition || "")} ${(s.spec_refs || []).map(r => `<span class="chip spec" title="${esc(specText(r))}">${esc(r)}</span>`).join("")}</td>
+      <td class="tiny">${esc(s.decision_reason || "")}</td>
+      <td>${s.status === "pending" ? `<button class="small" data-acc="${esc(s.id)}">accept</button> <button class="small" data-rev="${esc(s.id)}">revise</button> <button class="small" data-rej="${esc(s.id)}">reject</button>` : ""}</td></tr>`; }).join("")}</table>` : `<div class="empty">No suggestions yet.</div>`}`;
+  $("#sg-all").onchange = e => $$(".sg").forEach(c => c.checked = e.target.checked);
+  $("#sg-acc").onclick = async () => { for (const c of $$(".sg:checked")) await acceptSuggestion(c.value, false, null); render(); };
+  $("#sg-rej").onclick = async () => {
+    const ids = $$(".sg:checked").map(c => c.value); if (!ids.length) return;
+    const reason = prompt(`Reason for rejecting ${ids.length} suggestion(s):`); if (reason === null) return;
+    ids.forEach(id => decideSuggestion(id, "rejected", reason, false)); await saveSuggestions(); render();
+  };
+}
+$("#suggest").addEventListener("click", e => {
+  const b = e.target;
+  if (b.dataset.open) { e.preventDefault(); openConv(b.dataset.open); }
+  else if (b.dataset.acc || b.dataset.rev) {
+    const s = SUGG.find(x => x.id === (b.dataset.acc || b.dataset.rev));
+    if (s && s.kind === "annotation" && (b.dataset.rev || !s.note)) { const t = TRACE[s.trace_id]; if (t) openConv(t.session_id).then(() => toast("Use accept / revise in the margin of the turn.")); }
+    else acceptSuggestion(b.dataset.acc || b.dataset.rev, !!b.dataset.rev, b);
+  } else if (b.dataset.rej) rejectSuggestion(b.dataset.rej);
+});
+
+// ---------------------------------------------------------------- taxonomy
+function notesList() { return ANN.filter(a => live(a) && a.kind === "note"); }
+function noteLine(a, withBox, checked) {
+  const t = TRACE[a.trace_id] || {};
+  return `<div class="lnote">${withBox ? `<input type="checkbox" class="pick-ann" value="${esc(a.id)}" ${checked ? "checked" : ""}> ` : ""}
+    <a href="#" data-open="${esc(a.session_id)}" data-ann="${esc(a.id)}" class="tiny">${esc(a.scenario_id || "?")} t${t.turn || a.turn || "?"}</a> ${esc(a.note)}
+    ${(a.spec_refs || []).map(r => `<span class="chip spec" title="${esc(specText(r))}">${esc(r)}</span>`).join("")}${a.spec_gap !== null && a.spec_gap !== undefined ? `<span class="chip gap" title="${esc(a.spec_gap)}">gap</span>` : ""}</div>`;
+}
+function modeEvidence(m) {
+  const l = LABELS[m.name] || {}, rows = Object.values(l);
+  return { pos: rows.filter(r => r.label === 1), neg: rows.filter(r => r.label === 0), cn: rows.filter(r => r.label === 0 && r.close_negative) };
+}
+function renderTaxonomy() {
+  const m = PAT.modes.find(x => x.id === CUR_MODE) || null;
+  const used = new Set(PAT.modes.flatMap(x => x.status === "rejected" ? [] : (x.annotation_ids || [])));
+  const unassigned = notesList().filter(a => !used.has(a.id));
+  const byRule = {};
+  for (const a of notesList()) for (const r of a.spec_refs || []) (byRule[r] = byRule[r] || []).push(a);
+  const gaps = notesList().filter(a => a.spec_gap !== null && a.spec_gap !== undefined);
+  let left = `<h2>Taxonomy</h2><div class="card"><button class="primary" id="newmode">+ New candidate mode</button>
+    <span class="muted tiny" style="margin-left:8px">Merge two groups when one product change fixes both; split a group when its examples need different changes.</span></div>`;
+  left += PAT.modes.map(x => { const ev = modeEvidence(x);
+    return `<div class="modeitem ${x.id === CUR_MODE ? "cur" : ""}" data-mid="${esc(x.id)}"><span class="st ${esc(x.status)}">${esc(x.status)}</span> <b class="mono">${esc(x.name || "(unnamed)")}</b>
+      <span class="tiny muted">· ${(x.annotation_ids || []).length} notes · ${ev.pos.length} present · ${ev.cn.length} close neg.${x.requirement_source ? " · " + esc(x.requirement_source) : ""}</span>
+      <div class="tiny muted">${esc((x.definition || "").slice(0, 180))}</div></div>`; }).join("") || `<div class="empty">No modes yet. Group your notes after each batch, then create candidate modes here.</div>`;
+  if (m) left += modeEditor(m);
+  const right = `<div class="card"><h3 style="margin-top:0">Notes not in any mode (${unassigned.length})</h3><div class="list">${unassigned.map(a => noteLine(a)).join("") || `<div class="muted tiny">All notes are assigned.</div>`}</div></div>
+    <div class="card"><h3 style="margin-top:0">SPEC rules → notes</h3><div class="list">${Object.keys(byRule).sort().map(r => `<div style="margin-bottom:6px"><span class="chip spec" title="${esc(specText(r))}">${esc(r)}</span> <span class="tiny muted">${byRule[r].length} notes</span>${byRule[r].map(a => noteLine(a)).join("")}</div>`).join("") || `<div class="muted tiny">No notes cite SPEC rules yet.</div>`}</div></div>
+    <div class="card"><h3 style="margin-top:0">Spec gaps (${gaps.length})</h3><div class="muted tiny">Decide the intended behavior and revise SPEC.md before labeling against it.</div><div class="list">${gaps.map(a => noteLine(a) + `<div class="tiny" style="color:#8a5a00;margin:-2px 0 6px 0">Expected: ${esc(a.spec_gap || "(not stated)")}</div>`).join("") || `<div class="muted tiny">None recorded.</div>`}</div></div>`;
+  $("#taxonomy").innerHTML = `<div class="grid2"><div>${left}</div><div>${right}</div></div>`;
+  $("#newmode").onclick = () => {
+    const mm = { id: uid("mode"), name: "", status: "candidate", definition: "", boundary: "", nearest_mode: "", evaluator: "undecided", requirement_source: "", requirement_note: "", annotation_ids: [], discovered_in_batch: "", close_negative_hint: "" };
+    PAT.modes.push(mm); CUR_MODE = mm.id; renderTaxonomy();
+  };
+}
+function modeEditor(m) {
+  const ev = modeEvidence(m), others = PAT.modes.filter(x => x.id !== m.id && x.name);
+  const anns = (m.annotation_ids || []).map(id => ANN.find(a => a.id === id)).filter(Boolean);
+  const chk = ok => `<span class="check ${ok ? "y" : "n"}">${ok ? "✓" : "✗"}</span>`;
+  const trLink = r => { const t = TRACE[r.trace_id] || {}; return `<a href="#" data-open="${esc(t.session_id)}" class="tiny">${esc(t.scenario_id || short(r.trace_id))} t${t.turn || "?"}</a>`; };
+  return `<div class="card" id="modeedit"><h3 style="margin-top:0">Edit mode</h3>
+    <div class="field"><label>Name (snake_case, describes the observed failure)</label><input id="me-name" style="width:100%" class="mono" value="${esc(m.name)}"></div>
+    <div class="field"><label>Status</label><select id="me-status">${["candidate", "final", "merged", "rejected"].map(s => `<option ${m.status === s ? "selected" : ""}>${s}</option>`).join("")}</select>
+      <select id="me-merged" ${m.status === "merged" ? "" : "hidden"}><option value="">merged into…</option>${others.map(o => `<option ${m.merged_into === o.name ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select></div>
+    <div class="field"><label>Binary definition another reviewer can apply</label><textarea id="me-def" rows="3">${esc(m.definition)}</textarea></div>
+    <div class="field"><label>Boundary vs. nearest neighboring mode</label><select id="me-near"><option value="">nearest mode…</option>${others.map(o => `<option ${m.nearest_mode === o.name ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select><textarea id="me-bound" rows="2" style="margin-top:4px">${esc(m.boundary)}</textarea></div>
+    <div class="field" style="display:flex;gap:10px"><div><label>Likely evaluator</label><select id="me-eval">${[["undecided", "undecided"], ["code", "code check"], ["llm_judge", "LLM judge"]].map(([v, l]) => `<option value="${v}" ${m.evaluator === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div><label>Requirement source</label><select id="me-req"><option value="">—</option>${SPEC.requirements.map(r => `<option ${m.requirement_source === r.id ? "selected" : ""} title="${esc(r.text)}">${esc(r.id)}</option>`).join("")}<option value="spec_revision" ${m.requirement_source === "spec_revision" ? "selected" : ""}>SPEC revision (describe)</option></select></div>
+      <div><label>Discovered in batch</label><select id="me-batch"><option value="">—</option>${(MAN.batches || []).map(b => `<option value="${esc(b.id)}" ${m.discovered_in_batch === b.id ? "selected" : ""}>${esc(b.name || b.id)}</option>`).join("")}</select></div></div>
+    <div class="field"><label>Requirement note (new rule text, or why the ID applies)</label><input id="me-reqnote" style="width:100%" value="${esc(m.requirement_note || "")}"></div>
+    <div class="field"><label>Supporting human notes (${anns.length})</label>${anns.map(a => noteLine(a)).join("") || `<div class="tiny muted">None linked yet.</div>`}<button class="small" id="me-pick" style="margin-top:4px">Choose notes…</button><div id="me-picker"></div></div>
+    <div class="field"><label>Why this change? (saved in the revision history)</label><input id="me-why" style="width:100%" placeholder="e.g. split from …, boundary tightened after trace …"></div>
+    <button class="primary" id="me-save">Save mode</button> <button id="me-close">Close</button>
+    <h3>Evidence from labels</h3>
+    <div class="tiny">${chk(ev.pos.length >= 3)} ${ev.pos.length} confirmed present (need ≥3) · ${chk(ev.cn.length >= 3)} ${ev.cn.length} close negatives (≥3 when the data permits) · ${ev.neg.length} absent in total</div>
+    <div class="tiny">Present: ${ev.pos.map(trLink).join(", ") || "—"}</div><div class="tiny">Close negatives: ${ev.cn.map(trLink).join(", ") || "—"}</div>
+    <div class="tiny" style="margin-top:4px">${chk(!!m.definition)} definition · ${chk(!!m.boundary && !!m.nearest_mode)} boundary · ${chk(m.evaluator !== "undecided")} evaluator · ${chk(!!m.requirement_source)} requirement source · ${chk(anns.length > 0)} human notes</div>
+    <h3>Revision history</h3>${(m.history || []).slice().reverse().map(h => `<div class="tiny lnote"><b>${esc(h.event)}</b> ${esc((h.at || "").slice(0, 16))}${h.reason ? " — " + esc(h.reason) : ""}${h.before ? `<br><span class="muted">before: ${esc(h.before.name)} · ${esc(h.before.status)} · ${esc((h.before.definition || "").slice(0, 160))}</span>` : ""}</div>`).join("") || `<div class="tiny muted">Saved after the first save.</div>`}
+  </div>`;
+}
+$("#taxonomy").addEventListener("click", async e => {
+  const b = e.target;
+  const item = b.closest(".modeitem"); if (item) { CUR_MODE = item.dataset.mid; renderTaxonomy(); return; }
+  if (b.dataset.open) { e.preventDefault(); await openConv(b.dataset.open); if (b.dataset.ann) setTimeout(() => { const c = $(`.note[data-ann="${CSS.escape(b.dataset.ann)}"]`); if (c) { c.scrollIntoView({ block: "center" }); c.classList.add("flash"); } }, 50); return; }
+  if (b.id === "me-close") { CUR_MODE = null; renderTaxonomy(); return; }
+  if (b.id === "me-pick") {
+    const m = PAT.modes.find(x => x.id === CUR_MODE), sel = new Set(m.annotation_ids || []);
+    $("#me-picker").innerHTML = `<input id="me-pq" placeholder="filter notes…" style="width:100%;margin:4px 0"><div class="list" id="me-plist">${notesList().map(a => noteLine(a, true, sel.has(a.id))).join("")}</div>`;
+    $("#me-pq").oninput = ev => { const q = ev.target.value.toLowerCase(); $$("#me-plist .lnote").forEach(d => d.style.display = d.textContent.toLowerCase().includes(q) ? "" : "none"); };
+    return;
+  }
+  if (b.id === "me-save") {
+    const m = PAT.modes.find(x => x.id === CUR_MODE);
+    const name = $("#me-name").value.trim();
+    if (name && !/^[a-z][a-z0-9_]*$/.test(name)) { toast("Name must be snake_case."); return; }
+    if (name && PAT.modes.some(x => x.id !== m.id && x.name === name)) { toast("Another mode already has this name."); return; }
+    const picked = $$("#me-plist .pick-ann");
+    Object.assign(m, { name, status: $("#me-status").value, merged_into: $("#me-status").value === "merged" ? $("#me-merged").value : "", definition: $("#me-def").value.trim(), boundary: $("#me-bound").value.trim(),
+      nearest_mode: $("#me-near").value, evaluator: $("#me-eval").value, requirement_source: $("#me-req").value, requirement_note: $("#me-reqnote").value.trim(), discovered_in_batch: $("#me-batch").value,
+      revision_reason: $("#me-why").value.trim() || null });
+    if (picked.length) m.annotation_ids = picked.filter(c => c.checked).map(c => c.value);
+    if (await savePatterns()) { toast("Mode saved."); renderTaxonomy(); }
+  }
+});
+$("#taxonomy").addEventListener("change", e => { if (e.target.id === "me-status") $("#me-merged").hidden = e.target.value !== "merged"; });
+
+// ---------------------------------------------------------------- labeling
+function labelRows(scope) {
+  const bi = batchItems(), rows = [];
+  for (const c of CONVS) c.trace_ids.forEach((tid, i) => {
+    const inBatch = !!bi[c.session_id];
+    if (scope === "reviewed" && !traceReviewed(tid)) return;
+    if (scope === "batches" && !inBatch) return;
+    rows.push({ tid, c, turn: i + 1 });
+  });
+  return rows;
+}
+function renderLabeling() {
+  const incl = $("#lb-cand") ? $("#lb-cand").checked : false, scope = $("#lb-scope") ? $("#lb-scope").value : "reviewed";
+  const ms = modes(incl), rows = labelRows(scope);
+  const total = rows.length * ms.length, done = rows.reduce((n, r) => n + ms.filter(m => labelOf(m.name, r.tid)).length, 0);
+  let h = `<h2>Structured labeling</h2>
+    <p class="muted">One present / absent decision per trace and final mode. P = failure present (score 1), A = absent (score 0). Click a cell to decide. Mark close negatives: traces that look similar but do not contain the failure.</p>
+    <div class="card" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+      <label class="tiny">Rows <select id="lb-scope"><option value="reviewed" ${scope === "reviewed" ? "selected" : ""}>Reviewed traces</option><option value="batches" ${scope === "batches" ? "selected" : ""}>All traces in batches</option></select></label>
+      <label class="tiny"><input type="checkbox" id="lb-cand" ${incl ? "checked" : ""}> include candidate modes</label>
+      <span class="tiny">${done} / ${total} decisions</span><div class="bar" style="width:220px"><div style="width:${total ? 100 * done / total : 0}%"></div></div></div>`;
+  if (!ms.length) h += `<div class="empty">No ${incl ? "" : "final "}modes yet. Mark modes as final in the Taxonomy view.</div>`;
+  else h += `<table class="data"><tr><th>Scenario</th><th>Turn</th><th>Role</th><th>Trace</th>${ms.map(m => `<th class="mono" title="${esc(m.definition)}">${esc(m.name)}${m.status !== "final" ? " <span class='st candidate'>cand.</span>" : ""}</th>`).join("")}</tr>
+    ${rows.map(r => `<tr><td><a href="#" data-open="${esc(r.c.session_id)}">${esc(r.c.scenario_id)}</a></td><td>${r.turn}/${r.c.turn_count}</td><td>${esc(r.c.role)}</td><td class="mono tiny">${esc(short(r.tid))}</td>
+      ${ms.map(m => { const l = labelOf(m.name, r.tid); const cls = !l ? "U" : l.label === 1 ? "P" : "A";
+        const txt = !l ? "—" : l.label === 1 ? "Present" : (l.close_negative ? "Absent · CN" : "Absent");
+        const sync = l && META.langfuse_writes && l.langfuse !== "written" ? " ⚠" : "";
+        return `<td class="cell ${cls}" data-cell="1" data-mode="${esc(m.name)}" data-tid="${esc(r.tid)}" title="${esc(l && l.note || "")}">${txt}${sync}</td>`; }).join("")}</tr>`).join("")}</table>`;
+  $("#label").innerHTML = h;
+  $("#lb-scope").onchange = renderLabeling; $("#lb-cand").onchange = renderLabeling;
+}
+$("#label").addEventListener("click", e => {
+  const b = e.target;
+  if (b.dataset.open) { e.preventDefault(); openConv(b.dataset.open); return; }
+  const cell = b.closest("[data-cell]"); if (!cell) return;
+  const mode = cell.dataset.mode, tid = cell.dataset.tid, cur = labelOf(mode, tid), r = cell.getBoundingClientRect(), p = $("#pop");
+  POP = { label: true };
+  p.innerHTML = `<div class="tiny"><b class="mono">${esc(mode)}</b> · ${esc((TRACE[tid] || {}).scenario_id)} turn ${(TRACE[tid] || {}).turn}</div>
+    <textarea id="lp-note" rows="2" placeholder="Evidence (optional), e.g. the tool result or quote">${esc(cur && cur.note || "")}</textarea>
+    <div class="row" style="justify-content:space-between"><button id="lp-p" style="color:var(--fail)">Present</button><button id="lp-a" style="color:var(--pass)">Absent</button><button id="lp-cn" style="color:var(--pass)">Absent · close negative</button><button id="lp-x">Cancel</button></div>`;
+  p.style.display = "block"; p.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 376)) + "px"; p.style.top = (r.bottom + window.scrollY + 4) + "px";
+  const go = async (label, cn) => { const note = $("#lp-note").value.trim(); closePop(); if (await saveLabel(mode, tid, label, { note, close_negative: cn })) renderLabeling(); };
+  $("#lp-p").onclick = () => go(1, false); $("#lp-a").onclick = () => go(0, false); $("#lp-cn").onclick = () => go(0, true); $("#lp-x").onclick = closePop;
+});
+
+// ---------------------------------------------------------------- progress
+function renderProgress() {
+  const bi = batchItems(), allT = Object.keys(TRACE);
+  const reviewedT = allT.filter(traceReviewed), reviewedC = CONVS.filter(c => convStatus(c) !== "none");
+  const notes = notesList(), nf = ANN.filter(a => live(a) && a.kind === "no_failure");
+  const multi = Object.entries(bi).filter(([, ids]) => new Set(ids).size > 1);
+  const fm = modes(), decided = reviewedT.reduce((n, t) => n + fm.filter(m => labelOf(m.name, t)).length, 0);
+  const incomplete = reviewedT.filter(t => fm.some(m => !labelOf(m.name, t)));
+  const known = new Set(PAT.modes.map(m => m.name));
+  const unsynced = !META.langfuse_writes ? 0 : Object.entries(LABELS).filter(([m]) => known.has(m)).flatMap(([, o]) => Object.values(o)).filter(r => TRACE[r.trace_id] && r.langfuse !== "written").length;
+  const finalBatch = (MAN.batches || []).find(b => b.kind === "final_uniform");
+  const chk = ok => `<span class="check ${ok ? "y" : "n"}">${ok ? "✓" : "✗"}</span>`;
+  let h = `<h2>Progress</h2>
+    <div class="card"><b>${reviewedT.length}</b> traces reviewed (target ≥ 100) in <b>${reviewedC.length}</b> conversations · ${notes.length} notes · ${nf.length} "no failure observed" · ${notes.filter(a => a.spec_gap !== null && a.spec_gap !== undefined).length} spec gaps · ${notes.filter(a => a.unsure).length} unsure
+      <div class="bar" style="margin-top:6px"><div style="width:${Math.min(100, reviewedT.length)}%"></div></div>
+      <div class="tiny muted" style="margin-top:4px">Source: ${META.source === "langfuse" ? "live Langfuse" : "trace export (record the reason in interface_comparison.md)"} · state: ${esc(META.state_dir)}</div></div>`;
+  h += `<h3>Batches</h3>`;
+  if (!(MAN.batches || []).length) h += `<div class="card muted">No batches in sample_manifest.json yet.</div>`;
+  else h += `<table class="data"><tr><th>Batch</th><th>Method</th><th>Conversations</th><th>Traces</th><th>Traces reviewed</th><th>Target (traces)</th></tr>${MAN.batches.map(b => {
+    const sids = new Set((b.items || []).map(it => it.session_id || (TRACE[it.trace_id] || {}).session_id).filter(Boolean));
+    const tids = CONVS.filter(c => sids.has(c.session_id)).flatMap(c => c.trace_ids);
+    return `<tr><td>${esc(b.name || b.id)}</td><td class="tiny">${esc(b.method || "")}${b.dimension ? " · " + esc(b.dimension) : ""}</td><td>${sids.size}</td><td>${tids.length}</td><td>${tids.filter(traceReviewed).length}</td><td>${esc(b.target ?? "")}</td></tr>`; }).join("")}</table>
+    <div class="tiny" style="margin-top:4px">${chk(!multi.length)} no conversation counted in more than one batch${multi.length ? ": " + esc(multi.map(([s]) => (CONVS.find(c => c.session_id === s) || {}).scenario_id).join(", ")) : ""}</div>`;
+  h += `<h3>Labeling completeness</h3><div class="card">${fm.length} final modes × ${reviewedT.length} reviewed traces: <b>${decided}</b> / ${fm.length * reviewedT.length} decisions
+    ${incomplete.length ? `<div class="tiny" style="margin-top:4px">Incomplete: ${incomplete.slice(0, 40).map(t => `<a href="#" data-open="${esc(TRACE[t].session_id)}">${esc(TRACE[t].scenario_id)} t${TRACE[t].turn}</a>`).join(", ")}${incomplete.length > 40 ? " …" : ""}</div>` : ""}
+    ${unsynced ? `<div style="margin-top:6px">⚠ ${unsynced} judgments not written to Langfuse. <button class="small" id="resync">Retry Langfuse sync</button></div>` : ""}</div>`;
+  h += `<h3>Modes (sample fractions, not prevalence)</h3>`;
+  h += fm.length || PAT.modes.length ? `<table class="data"><tr><th>Mode</th><th>Status</th><th>Present</th><th>Absent</th><th>Sample fraction</th><th>≥3 present</th><th>≥3 close neg.</th><th>Definition</th><th>Boundary</th><th>Evaluator</th><th>Requirement</th><th>Notes</th></tr>${PAT.modes.filter(m => m.status !== "rejected" && m.status !== "merged").map(m => {
+    const ev = modeEvidence(m), d = ev.pos.length + ev.neg.length;
+    return `<tr><td class="mono">${esc(m.name)}</td><td><span class="st ${esc(m.status)}">${esc(m.status)}</span></td><td>${ev.pos.length}</td><td>${ev.neg.length}</td><td>${d ? (ev.pos.length / d * 100).toFixed(1) + "% (" + ev.pos.length + "/" + d + ")" : "—"}</td>
+      <td>${chk(ev.pos.length >= 3)}</td><td>${chk(ev.cn.length >= 3)}</td><td>${chk(!!m.definition)}</td><td>${chk(!!m.boundary && !!m.nearest_mode)}</td><td>${chk(m.evaluator && m.evaluator !== "undecided")}</td><td>${chk(!!m.requirement_source)} ${esc(m.requirement_source || "")}</td><td>${(m.annotation_ids || []).length}</td></tr>`; }).join("")}</table>
+    <div class="tiny" style="margin-top:4px">${chk(fm.length >= 5 && fm.length <= 8)} ${fm.length} final modes (5 to 8 required) · ${PAT.modes.filter(m => m.status === "rejected" || m.status === "merged").length} rejected or merged groups · ${PAT.modes.reduce((n, m) => n + (m.history || []).filter(h => h.event === "revised").length, 0)} recorded revisions</div>` : `<div class="card muted">No modes yet.</div>`;
+  const fbT = finalBatch ? CONVS.filter(c => (bi[c.session_id] || []).includes(finalBatch.id)).flatMap(c => c.trace_ids) : [];
+  const newModes = finalBatch ? PAT.modes.filter(m => m.discovered_in_batch === finalBatch.id && m.status !== "rejected") : [];
+  h += `<h3>Saturation check (final uniform batch)</h3><div class="card">${finalBatch ? `${fbT.filter(traceReviewed).length} / ${fbT.length} final-batch traces reviewed · <b>${newModes.length}</b> mode(s) first discovered in this batch${newModes.length ? ": " + newModes.map(m => `<span class="mono">${esc(m.name)}</span>`).join(", ") : ""}` : `<span class="muted">Add a batch with <span class="mono">"kind": "final_uniform"</span> to the manifest after drafting the taxonomy.</span>`}</div>`;
+  const sc = k => SUGG.filter(s => s.status === k).length;
+  h += `<h3>Suggestions</h3><div class="card">pending ${sc("pending")} · accepted ${sc("accepted")} · revised ${sc("revised")} · rejected ${sc("rejected")} · ${chk(sc("rejected") >= 1)} at least one rejected suggestion saved</div>`;
+  $("#progress").innerHTML = h;
+  const rs = $("#resync"); if (rs) rs.onclick = async () => { const r = await api("/api/labels/resync", {}); toast(`Written ${r.written}, failed ${r.failed}`); await refreshState(true); renderProgress(); };
+}
+$("#progress").addEventListener("click", e => { if (e.target.dataset.open) { e.preventDefault(); openConv(e.target.dataset.open); } });
+
+// ---------------------------------------------------------------- spec drawer
+function renderSpec() {
+  const q = ($("#spec-q").value || "").toLowerCase();
+  let sec = "", h = "";
+  for (const r of SPEC.requirements) {
+    if (q && !(r.id + " " + r.text).toLowerCase().includes(q)) continue;
+    if (r.section !== sec) { sec = r.section; h += `<h4 style="margin:12px 0 2px">${esc(sec)}</h4>`; }
+    h += `<div class="req" id="req-${esc(r.id)}"><b>${esc(r.id)}</b> ${esc(r.text)}</div>`;
+  }
+  h += `<details style="margin-top:14px"><summary>Full SPEC.md</summary><pre>${esc(SPEC.markdown)}</pre></details>`;
+  $("#spec-bd").innerHTML = h;
+}
+function openSpec(id) {
+  $("#spec").classList.add("open"); $("#spec-q").value = ""; renderSpec();
+  if (id) { const el = $("#req-" + CSS.escape(id)); if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("flash"); } }
+}
+$("#spectoggle").onclick = () => $("#spec").classList.contains("open") ? $("#spec").classList.remove("open") : openSpec();
+$("#spec-close").onclick = () => $("#spec").classList.remove("open");
+$("#spec-q").oninput = renderSpec;
+document.addEventListener("click", e => { const c = e.target.closest(".chip.spec"); if (c && !c.dataset.jump && !c.closest("#pop")) openSpec(c.dataset.spec || c.textContent.split(" ")[0]); });
+
+$$("#tabs button").forEach(b => b.onclick = () => switchView(b.dataset.view));
+loadAll().then(poll).catch(e => { $("#main").innerHTML = `<div class="empty">Failed to load: ${esc(e.message)}</div>`; });
+</script>
+</body>
+</html>
